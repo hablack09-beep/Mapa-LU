@@ -29,19 +29,24 @@ export interface MapBounds {
   height: number;
 }
 
+export interface MapDataPayload {
+  bounds: MapBounds;
+  tiles: TileEntry[];
+  normalizedTiles: TileEntry[];
+}
+
 export interface SubmittedMapRecord {
   id: number;
-  userId: number;
-  creatorUid: string;
-  creatorName: string;
-  mapName: string;
-  mapNumber: number;
-  tiles: TileEntry[];
-  bounds: MapBounds;
-  gemCount: number;
-  boxCount: number;
-  tileCount: number;
-  createdAt: string;
+  user_id: string;
+  creador: string;
+  nom_mapa: string;
+  numero_mapa: number;
+  amplada: number;
+  alcada: number;
+  gemmes_count: number;
+  caixes_count: number;
+  dades_mapa: MapDataPayload;
+  created_at: string;
 }
 
 export const MAX_GEMS = 24;
@@ -54,6 +59,7 @@ export interface CubeDefinition {
   color: string;
   innerColor?: string;
   category: 'normal' | 'special';
+  asciiChar: string;
   limit?: number;
 }
 
@@ -64,13 +70,15 @@ export const CUBE_DEFINITIONS: Record<CubeType, CubeDefinition> = {
     description: 'Terra o bloc sòlid',
     color: '#09090B',
     category: 'normal',
+    asciiChar: '#',
   },
   void: {
     type: 'void',
     label: 'Buit blau',
-    description: 'Buit o aigua on el jugador cau',
+    description: 'Buit o aigua on el jugador cau cap avall',
     color: '#2563EB',
     category: 'normal',
+    asciiChar: '~',
   },
   bounce: {
     type: 'bounce',
@@ -78,13 +86,15 @@ export const CUBE_DEFINITIONS: Record<CubeType, CubeDefinition> = {
     description: 'Plataforma que fa saltar el jugador',
     color: '#DC2626',
     category: 'normal',
+    asciiChar: '^',
   },
   spikes: {
     type: 'spikes',
     label: 'Punxes grises',
-    description: 'Punxes perilloses',
+    description: 'Punxes',
     color: '#71717A',
     category: 'normal',
+    asciiChar: '*',
   },
   gem: {
     type: 'gem',
@@ -92,6 +102,7 @@ export const CUBE_DEFINITIONS: Record<CubeType, CubeDefinition> = {
     description: 'Gema col·leccionable',
     color: '#16A34A',
     category: 'normal',
+    asciiChar: 'G',
     limit: MAX_GEMS,
   },
   goal: {
@@ -100,38 +111,43 @@ export const CUBE_DEFINITIONS: Record<CubeType, CubeDefinition> = {
     description: 'Porta de final de nivell',
     color: '#FACC15',
     category: 'normal',
+    asciiChar: 'D',
   },
   box: {
     type: 'box',
     label: 'Caixa taronja',
-    description: 'Caixa interactiva',
+    description: 'Caixa',
     color: '#EA580C',
     category: 'normal',
+    asciiChar: 'B',
     limit: MAX_BOXES,
   },
   turbo: {
     type: 'turbo',
     label: 'Turbo',
-    description: 'Groc amb quadrat interior negre',
+    description: 'Cub groc amb quadrat interior negre (turbo)',
     color: '#FACC15',
     innerColor: '#09090B',
     category: 'special',
+    asciiChar: 'T',
   },
   speed_x1: {
     type: 'speed_x1',
     label: 'Velocitat x1',
-    description: 'Groc amb quadrat interior verd',
+    description: 'Cub groc amb quadrat interior verd (velocitat x1)',
     color: '#FACC15',
     innerColor: '#16A34A',
     category: 'special',
+    asciiChar: 'V',
   },
   gravity: {
     type: 'gravity',
     label: 'Canvi de gravetat',
-    description: 'Groc amb quadrat interior lila',
+    description: 'Cub groc amb quadrat interior lila (canvi de gravetat)',
     color: '#FACC15',
     innerColor: '#9333EA',
     category: 'special',
+    asciiChar: 'Y',
   },
 };
 

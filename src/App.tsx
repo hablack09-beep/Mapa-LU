@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  auth,
-  authFetch,
-  logOut,
-  onAuthStateChanged,
-  signInWithGoogle,
-  type User,
-} from './lib/firebase.ts';
+  deleteSubmittedMap,
+  fetchSubmittedMaps,
+  insertSubmittedMap,
+  isSupabaseConfigured,
+  supabase,
+  type SupabaseUser,
+} from './lib/supabase.ts';
 import {
   applyDeltaToMap,
   buildExportJson,
@@ -36,6 +36,7 @@ import { MapCanvas } from './components/MapCanvas.tsx';
 import { MapSubmissionPanel } from './components/MapSubmissionPanel.tsx';
 import { ConfirmClearModal } from './components/ConfirmClearModal.tsx';
 import { MapGallery } from './components/MapGallery.tsx';
+import { SupabaseAuthModal } from './components/SupabaseAuthModal.tsx';
 
 const ZOOM_STEPS = [8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64] as const;
 const DEFAULT_ZOOM_INDEX = 7; // 28px = 100%
@@ -87,9 +88,10 @@ function loadInitialDraft(): {
 export default function App() {
   const initialDraft = useMemo(() => loadInitialDraft(), []);
 
-  // Auth state
-  const [user, setUser] = useState<User | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
+  // Supabase Auth state
+  const [user, setUser] = useState<SupabaseUser | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
 
   // Navigation
   const [activeView, setActiveView] = useState<AppView>('editor');
@@ -138,13 +140,39 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // Listen to Firebase Auth state
+  // Listen to Supabase Auth session
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (firebaseUser) => {
-      setUser(firebaseUser);
+    if (!supabase) {
+      setAuthLoading(false);
+      return;
+    }
+
+    let mounted = true;
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (mounted) {
+          setUser(data.session?.user ?? null);
+          setAuthLoading(false);
+        }
+      })
+      .catch(() => {
+        if (mounted) {
+          setAuthLoading(false);
+        }
+      });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
       setAuthLoading(false);
     });
-    return () => unsub();
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   // Persist local draft safely
@@ -168,52 +196,35 @@ export default function App() {
   const tilesArray = useMemo(() => mapToTiles(cells), [cells]);
   const mapBounds = useMemo(() => computeBounds(tilesArray), [tilesArray]);
 
-  const fetchGalleryMaps = useCallback(async () => {
-    if (!auth.currentUser) return;
+  const loadGalleryMaps = useCallback(async () => {
+    if (!user || !supabase) return;
     setGalleryLoading(true);
     setGalleryError(null);
     try {
-      const res = await authFetch('/api/maps');
-      const data = (await res.json()) as {
-        maps?: SubmittedMapRecord[];
-        error?: string;
-      };
-      if (!res.ok) {
-        throw new Error(data.error ?? 'Error carregant els mapes.');
-      }
-      setSubmittedMaps(data.maps ?? []);
+      const rows = await fetchSubmittedMaps();
+      setSubmittedMaps(rows);
     } catch (err: unknown) {
       setGalleryError(
-        err instanceof Error ? err.message : 'No s’ha pogut connectar amb el servidor.',
+        err instanceof Error ? err.message : 'No s’han pogut carregar els mapes.',
       );
     } finally {
       setGalleryLoading(false);
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     if (user && activeView === 'gallery') {
-      fetchGalleryMaps();
+      loadGalleryMaps();
     }
-  }, [user, activeView, fetchGalleryMaps]);
-
-  const handleSignIn = useCallback(async () => {
-    try {
-      await signInWithGoogle();
-    } catch (err: unknown) {
-      showToast(
-        err instanceof Error
-          ? err.message
-          : 'No s’ha pogut iniciar sessió amb Google.',
-        'error',
-      );
-    }
-  }, [showToast]);
+  }, [user, activeView, loadGalleryMaps]);
 
   const handleSignOut = useCallback(async () => {
+    if (!supabase) return;
     try {
-      await logOut();
+      await supabase.auth.signOut();
+      setUser(null);
       setSubmittedMaps([]);
+      showToast('Sessió tancada.', 'info');
     } catch {
       showToast('Error en tancar la sessió.', 'error');
     }
@@ -339,7 +350,7 @@ export default function App() {
 
   // Global keyboard shortcuts for fast level design
   useEffect(() => {
-    if (activeView !== 'editor') return;
+    if (activeView !== 'editor' || authModalOpen) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -446,6 +457,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     activeView,
+    authModalOpen,
     clipboard,
     handleCopySelection,
     handleDeleteSelection,
@@ -460,6 +472,11 @@ export default function App() {
     e.preventDefault();
     setSubmitError(null);
     setSubmitSuccessMessage(null);
+
+    if (!user) {
+      setAuthModalOpen(true);
+      return;
+    }
 
     const trimmedCreator = creatorName.trim();
     const trimmedMap = mapName.trim();
@@ -492,27 +509,18 @@ export default function App() {
 
     setIsSubmitting(true);
     try {
-      const res = await authFetch('/api/maps', {
-        method: 'POST',
-        body: JSON.stringify({
-          creatorName: trimmedCreator,
-          mapName: trimmedMap,
-          mapNumber: parsedNum,
-          tiles: tilesArray,
-        }),
+      const saved = await insertSubmittedMap({
+        userId: user.id,
+        creador: trimmedCreator,
+        nomMapa: trimmedMap,
+        numeroMapa: parsedNum,
+        tiles: tilesArray,
       });
-      const data = (await res.json()) as {
-        map?: SubmittedMapRecord;
-        error?: string;
-      };
-      if (!res.ok || !data.map) {
-        throw new Error(data.error ?? 'Error en enviar el mapa al servidor.');
-      }
 
       setSubmitSuccessMessage(
-        `Mapa #${data.map.mapNumber} «${data.map.mapName}» enviat correctament.`,
+        `Mapa #${saved.numero_mapa} «${saved.nom_mapa}» enviat correctament a Supabase.`,
       );
-      setSubmittedMaps((prev) => [data.map!, ...prev]);
+      setSubmittedMaps((prev) => [saved, ...prev]);
     } catch (err: unknown) {
       setSubmitError(
         err instanceof Error ? err.message : 'No s’ha pogut enviar el mapa.',
@@ -527,9 +535,10 @@ export default function App() {
     const json = buildExportJson({
       creatorName: creatorName.trim() || 'Sense nom',
       mapName: mapName.trim() || 'Mapa sense nom',
-      mapNumber: Number.isInteger(Number(mapNumber)) && Number(mapNumber) >= 1
-        ? Number(mapNumber)
-        : 1,
+      mapNumber:
+        Number.isInteger(Number(mapNumber)) && Number(mapNumber) >= 1
+          ? Number(mapNumber)
+          : 1,
       tiles: tilesArray,
     });
     triggerJsonDownload(json);
@@ -537,29 +546,27 @@ export default function App() {
   };
 
   const handleOpenMapInEditor = (map: SubmittedMapRecord) => {
-    setCells(tilesToMap(map.tiles));
+    const tiles = map.dades_mapa?.tiles ?? [];
+    const bounds = map.dades_mapa?.bounds ?? computeBounds(tiles);
+    setCells(tilesToMap(tiles));
     setUndoStack([]);
     setRedoStack([]);
     setSelection(null);
     setIsPasteMode(false);
-    setCreatorName(map.creatorName);
-    setMapName(map.mapName);
-    setMapNumber(String(map.mapNumber));
-    setCamX(Math.round((map.bounds.minX + map.bounds.maxX) / 2));
-    setCamY(Math.round((map.bounds.minY + map.bounds.maxY) / 2));
+    setCreatorName(map.creador);
+    setMapName(map.nom_mapa);
+    setMapNumber(String(map.numero_mapa));
+    setCamX(Math.round((bounds.minX + bounds.maxX) / 2));
+    setCamY(Math.round((bounds.minY + bounds.maxY) / 2));
     setSubmitError(null);
     setSubmitSuccessMessage(null);
     setActiveView('editor');
-    showToast(`Carregat el mapa #${map.mapNumber} «${map.mapName}» a l’editor.`, 'info');
+    showToast(`Carregat el mapa #${map.numero_mapa} «${map.nom_mapa}» a l’editor.`, 'info');
   };
 
   const handleDeleteMap = async (id: number) => {
     try {
-      const res = await authFetch(`/api/maps/${id}`, { method: 'DELETE' });
-      const data = (await res.json()) as { ok?: boolean; error?: string };
-      if (!res.ok) {
-        throw new Error(data.error ?? 'No s’ha pogut eliminar el mapa.');
-      }
+      await deleteSubmittedMap(id);
       setSubmittedMaps((prev) => prev.filter((m) => m.id !== id));
       showToast('Mapa eliminat correctament.', 'info');
     } catch (err: unknown) {
@@ -583,7 +590,7 @@ export default function App() {
         onChangeView={setActiveView}
         user={user}
         authLoading={authLoading}
-        onSignIn={handleSignIn}
+        onOpenAuthModal={() => setAuthModalOpen(true)}
         onSignOut={handleSignOut}
       />
 
@@ -674,7 +681,7 @@ export default function App() {
               boxCount={boxCount}
               bounds={mapBounds}
               user={user}
-              onSignIn={handleSignIn}
+              onOpenAuthModal={() => setAuthModalOpen(true)}
               isSubmitting={isSubmitting}
               submitError={submitError}
               submitSuccessMessage={submitSuccessMessage}
@@ -690,8 +697,8 @@ export default function App() {
           maps={submittedMaps}
           loading={galleryLoading}
           error={galleryError}
-          onSignIn={handleSignIn}
-          onRefresh={fetchGalleryMaps}
+          onOpenAuthModal={() => setAuthModalOpen(true)}
+          onRefresh={loadGalleryMaps}
           onOpenInEditor={handleOpenMapInEditor}
           onDeleteMap={handleDeleteMap}
           onGoToEditor={() => setActiveView('editor')}
@@ -703,6 +710,12 @@ export default function App() {
         tileCount={cells.size}
         onCancel={() => setClearModalOpen(false)}
         onConfirm={handleClearAllConfirmed}
+      />
+
+      <SupabaseAuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        onSuccess={(msg) => showToast(msg, 'info')}
       />
     </div>
   );

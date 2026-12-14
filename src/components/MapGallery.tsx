@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   Download,
+  FileText,
   FolderOpen,
   LogIn,
   RefreshCw,
@@ -8,20 +9,25 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  computeBounds,
   MAX_BOXES,
   MAX_GEMS,
   type SubmittedMapRecord,
 } from '../types/map.ts';
-import { buildExportJson, triggerJsonDownload } from '../lib/mapEngine.ts';
-import type { User } from '../lib/firebase.ts';
+import {
+  buildExportJson,
+  triggerJsonDownload,
+  triggerTxtDownload,
+} from '../lib/mapEngine.ts';
+import type { SupabaseUser } from '../lib/supabase.ts';
 import { MapPreviewCanvas } from './MapPreviewCanvas.tsx';
 
 interface MapGalleryProps {
-  user: User | null;
+  user: SupabaseUser | null;
   maps: SubmittedMapRecord[];
   loading: boolean;
   error: string | null;
-  onSignIn: () => void;
+  onOpenAuthModal: () => void;
   onRefresh: () => void;
   onOpenInEditor: (map: SubmittedMapRecord) => void;
   onDeleteMap: (id: number) => Promise<void>;
@@ -33,7 +39,7 @@ export const MapGallery: React.FC<MapGalleryProps> = ({
   maps,
   loading,
   error,
-  onSignIn,
+  onOpenAuthModal,
   onRefresh,
   onOpenInEditor,
   onDeleteMap,
@@ -47,21 +53,33 @@ export const MapGallery: React.FC<MapGalleryProps> = ({
     if (!q) return maps;
     return maps.filter(
       (m) =>
-        m.mapName.toLowerCase().includes(q) ||
-        m.creatorName.toLowerCase().includes(q) ||
-        String(m.mapNumber).includes(q),
+        m.nom_mapa.toLowerCase().includes(q) ||
+        m.creador.toLowerCase().includes(q) ||
+        String(m.numero_mapa).includes(q),
     );
   }, [maps, search]);
 
   const handleDownloadJson = (map: SubmittedMapRecord) => {
+    const tiles = map.dades_mapa?.tiles ?? [];
     const json = buildExportJson({
-      creatorName: map.creatorName,
-      mapName: map.mapName,
-      mapNumber: map.mapNumber,
-      tiles: map.tiles,
-      createdAt: map.createdAt,
+      creatorName: map.creador,
+      mapName: map.nom_mapa,
+      mapNumber: map.numero_mapa,
+      tiles,
+      createdAt: map.created_at,
     });
     triggerJsonDownload(json);
+  };
+
+  const handleDownloadTxt = (map: SubmittedMapRecord) => {
+    const tiles = map.dades_mapa?.tiles ?? [];
+    triggerTxtDownload({
+      creatorName: map.creador,
+      mapName: map.nom_mapa,
+      mapNumber: map.numero_mapa,
+      tiles,
+      createdAt: map.created_at,
+    });
   };
 
   const handleDelete = async (id: number) => {
@@ -81,15 +99,15 @@ export const MapGallery: React.FC<MapGalleryProps> = ({
             Galeria de mapes enviats
           </h1>
           <p className="text-sm text-[#8B949E] leading-relaxed">
-            Inicia sessió amb Google per veure tots els nivells enviats pels teus amics, previsualitzar-los i descarregar-los en JSON.
+            Cal tenir la sessió iniciada a Supabase per veure els mapes enviats, previsualitzar-los i descarregar-los en JSON o TXT.
           </p>
           <button
             type="button"
-            onClick={onSignIn}
+            onClick={onOpenAuthModal}
             className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-md bg-amber-400 text-[#0D1117] hover:bg-amber-300 transition-colors cursor-pointer"
           >
             <LogIn className="w-4 h-4" />
-            <span>Iniciar sessió amb Google</span>
+            <span>Iniciar sessió</span>
           </button>
         </div>
       </main>
@@ -105,7 +123,7 @@ export const MapGallery: React.FC<MapGalleryProps> = ({
               Galeria de mapes enviats
             </h1>
             <p className="text-sm text-[#8B949E] mt-1">
-              Revisa els nivells enviats, obre&apos;ls a l&apos;editor o descarrega&apos;n el fitxer JSON per incorporar-lo al teu joc.
+              Revisa els nivells de la taula <code className="font-mono text-xs text-[#C9D1D9]">mapes</code>, obre&apos;ls a l&apos;editor o descarrega&apos;ls en JSON i TXT.
             </p>
           </div>
 
@@ -138,7 +156,7 @@ export const MapGallery: React.FC<MapGalleryProps> = ({
             <button
               type="button"
               onClick={onRefresh}
-              className="px-3 py-1.5 text-xs font-medium rounded bg-red-500/20 hover:bg-red-500/30 text-red-200 cursor-pointer"
+              className="px-3 py-1.5 text-xs font-medium rounded bg-red-500/20 hover:bg-red-500/30 text-red-200 cursor-pointer shrink-0"
             >
               Reintentar
             </button>
@@ -171,7 +189,7 @@ export const MapGallery: React.FC<MapGalleryProps> = ({
             <p className="text-sm text-[#8B949E] max-w-md mx-auto">
               {search.trim()
                 ? 'Prova amb un altre nom de mapa, creador o número de nivell.'
-                : 'Dissenya el primer nivell a l’editor i envia’l perquè aparegui aquí llest per descarregar en JSON.'}
+                : 'Dissenya el primer nivell a l’editor i envia’l perquè aparegui aquí llest per descarregar en JSON o TXT.'}
             </p>
             {!search.trim() && (
               <button
@@ -186,8 +204,11 @@ export const MapGallery: React.FC<MapGalleryProps> = ({
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {filteredMaps.map((map) => {
-              const isOwner = user.uid === map.creatorUid;
-              const formattedDate = new Date(map.createdAt).toLocaleDateString('ca-ES', {
+              const tiles = map.dades_mapa?.tiles ?? [];
+              const bounds =
+                map.dades_mapa?.bounds ?? computeBounds(tiles);
+              const isOwner = user.id === map.user_id;
+              const formattedDate = new Date(map.created_at).toLocaleDateString('ca-ES', {
                 day: '2-digit',
                 month: 'short',
                 year: 'numeric',
@@ -198,18 +219,18 @@ export const MapGallery: React.FC<MapGalleryProps> = ({
                   key={map.id}
                   className="rounded-lg bg-[#131924] border border-white/[0.08] overflow-hidden flex flex-col"
                 >
-                  <MapPreviewCanvas tiles={map.tiles} bounds={map.bounds} />
+                  <MapPreviewCanvas tiles={tiles} bounds={bounds} />
 
                   <div className="p-4 flex-1 flex flex-col gap-3">
                     <div>
                       <h3 className="font-display text-base font-semibold text-[#E6EDF3] truncate">
                         <span className="font-mono text-amber-400 mr-1.5 tabular-nums">
-                          #{map.mapNumber}
+                          #{map.numero_mapa}
                         </span>
-                        {map.mapName}
+                        {map.nom_mapa}
                       </h3>
                       <div className="flex items-center gap-2 text-xs text-[#8B949E] mt-1">
-                        <span>Per {map.creatorName}</span>
+                        <span>Per {map.creador}</span>
                         <span aria-hidden="true">·</span>
                         <span>{formattedDate}</span>
                       </div>
@@ -217,58 +238,72 @@ export const MapGallery: React.FC<MapGalleryProps> = ({
 
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono tabular-nums text-[#C9D1D9] border-t border-white/[0.06] pt-3">
                       <span>
-                        {map.bounds.width}×{map.bounds.height}
+                        {map.amplada}×{map.alcada}
                       </span>
                       <span className="text-white/20" aria-hidden="true">
                         ·
                       </span>
-                      <span>{map.tileCount} cubs</span>
+                      <span>{tiles.length} cubs</span>
                       <span className="text-white/20" aria-hidden="true">
                         ·
                       </span>
                       <span className="text-emerald-400">
-                        GEMMES: {map.gemCount}/{MAX_GEMS}
+                        GEMMES: {map.gemmes_count}/{MAX_GEMS}
                       </span>
                       <span className="text-white/20" aria-hidden="true">
                         ·
                       </span>
                       <span className="text-orange-400">
-                        CAIXES: {map.boxCount}/{MAX_BOXES}
+                        CAIXES: {map.caixes_count}/{MAX_BOXES}
                       </span>
                     </div>
 
-                    <div className="mt-auto pt-2 flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadJson(map)}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md bg-amber-400 text-[#0D1117] hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Descarregar JSON</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => onOpenInEditor(map)}
-                        title="Carregar aquest mapa a l'editor"
-                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-white/[0.08] bg-[#1C2433] text-[#E6EDF3] hover:bg-[#232D3F] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                      >
-                        <FolderOpen className="w-3.5 h-3.5" />
-                        <span>Obrir</span>
-                      </button>
-
-                      {isOwner && (
+                    <div className="mt-auto pt-2 space-y-2">
+                      <div className="grid grid-cols-2 gap-2">
                         <button
                           type="button"
-                          onClick={() => handleDelete(map.id)}
-                          disabled={deletingId === map.id}
-                          title="Eliminar mapa"
-                          aria-label="Eliminar mapa"
-                          className="p-2 rounded-md border border-red-500/30 bg-red-500/10 text-red-300 hover:bg-red-500/20 disabled:opacity-40 transition-colors cursor-pointer"
+                          onClick={() => handleDownloadJson(map)}
+                          className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md bg-amber-400 text-[#0D1117] hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Download className="w-3.5 h-3.5" />
+                          <span>Descarregar JSON</span>
                         </button>
-                      )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadTxt(map)}
+                          className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-md border border-white/[0.12] bg-[#1C2433] text-[#E6EDF3] hover:bg-[#253044] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>Descarregar TXT</span>
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onOpenInEditor(map)}
+                          title="Carregar aquest mapa a l'editor"
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium rounded-md border border-white/[0.08] bg-[#171F2E] text-[#E6EDF3] hover:bg-[#232D3F] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <FolderOpen className="w-3.5 h-3.5" />
+                          <span>Obrir</span>
+                        </button>
+
+                        {isOwner && (
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(map.id)}
+                            disabled={deletingId === map.id}
+                            title="Esborrar mapa"
+                            aria-label="Esborrar mapa"
+                            className="inline-flex items-center justify-center gap-1 px-3 py-2 text-xs font-medium rounded-md border border-red-500/30 bg-red-500/10 text-red-300 hover:bg-red-500/20 disabled:opacity-40 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Esborrar</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </article>

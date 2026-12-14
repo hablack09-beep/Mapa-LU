@@ -1,15 +1,15 @@
 import React from 'react';
 import { LogIn, LogOut } from 'lucide-react';
-import type { User } from '../lib/firebase.ts';
+import type { SupabaseUser } from '../lib/supabase.ts';
 
 export type AppView = 'editor' | 'gallery';
 
 interface TopBarProps {
   activeView: AppView;
   onChangeView: (view: AppView) => void;
-  user: User | null;
+  user: SupabaseUser | null;
   authLoading: boolean;
-  onSignIn: () => void;
+  onOpenAuthModal: () => void;
   onSignOut: () => void;
 }
 
@@ -18,7 +18,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onChangeView,
   user,
   authLoading,
-  onSignIn,
+  onOpenAuthModal,
   onSignOut,
 }) => {
   return (
@@ -63,7 +63,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           </span>
         ) : user ? (
           <div className="flex items-center gap-3 shrink-0">
-            <span className="hidden sm:inline-block text-xs text-[#8B949E] truncate max-w-[180px]">
+            <span className="hidden sm:inline-block text-xs text-[#C9D1D9] truncate max-w-[210px]">
               {user.email}
             </span>
             <button
@@ -78,7 +78,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         ) : (
           <button
             type="button"
-            onClick={onSignIn}
+            onClick={onOpenAuthModal}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#0D1117] bg-amber-400 rounded-md hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <LogIn className="w-3.5 h-3.5" />

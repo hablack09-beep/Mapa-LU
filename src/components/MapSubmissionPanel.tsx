@@ -1,7 +1,7 @@
 import React from 'react';
 import { CheckCircle2, Download, LogIn, Send } from 'lucide-react';
 import { MAX_BOXES, MAX_GEMS, type MapBounds } from '../types/map.ts';
-import type { User } from '../lib/firebase.ts';
+import type { SupabaseUser } from '../lib/supabase.ts';
 
 interface MapSubmissionPanelProps {
   creatorName: string;
@@ -14,8 +14,8 @@ interface MapSubmissionPanelProps {
   gemCount: number;
   boxCount: number;
   bounds: MapBounds;
-  user: User | null;
-  onSignIn: () => void;
+  user: SupabaseUser | null;
+  onOpenAuthModal: () => void;
   isSubmitting: boolean;
   submitError: string | null;
   submitSuccessMessage: string | null;
@@ -36,7 +36,7 @@ export const MapSubmissionPanel: React.FC<MapSubmissionPanelProps> = ({
   boxCount,
   bounds,
   user,
-  onSignIn,
+  onOpenAuthModal,
   isSubmitting,
   submitError,
   submitSuccessMessage,
@@ -192,7 +192,7 @@ export const MapSubmissionPanel: React.FC<MapSubmissionPanelProps> = ({
           {!user ? (
             <button
               type="button"
-              onClick={onSignIn}
+              onClick={onOpenAuthModal}
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-md bg-amber-400 text-[#0D1117] hover:bg-amber-300 transition-colors cursor-pointer"
             >
               <LogIn className="w-4 h-4" />

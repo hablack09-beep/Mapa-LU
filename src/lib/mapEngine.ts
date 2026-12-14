@@ -393,3 +393,130 @@ export function triggerJsonDownload(data: ExportedMapJson): void {
   anchor.remove();
   URL.revokeObjectURL(url);
 }
+
+export function buildExportTxt(params: {
+  creatorName: string;
+  mapName: string;
+  mapNumber: number;
+  tiles: TileEntry[];
+  createdAt?: string;
+}): string {
+  const { creatorName, mapName, mapNumber, tiles, createdAt } = params;
+  const bounds = computeBounds(tiles);
+
+  let gems = 0;
+  let boxes = 0;
+  for (const t of tiles) {
+    if (t.type === 'gem') gems++;
+    else if (t.type === 'box') boxes++;
+  }
+
+  const normalizedTiles = tiles.map((t) => ({
+    x: t.x - bounds.minX,
+    y: t.y - bounds.minY,
+    type: t.type,
+  }));
+
+  const lines: string[] = [
+    '========================================================================',
+    `MAPA PER A JOC DE PLATAFORMES 2D`,
+    `Nom del mapa: ${mapName}`,
+    `Número del mapa: ${mapNumber}`,
+    `Creador: ${creatorName}`,
+    `Data: ${createdAt ?? new Date().toISOString()}`,
+    `Dimensions: ${bounds.width} columnes x ${bounds.height} files`,
+    `Total de cubs: ${tiles.length} | GEMMES: ${gems}/${MAX_GEMS} | CAIXES: ${boxes}/${MAX_BOXES}`,
+    '========================================================================',
+    '',
+    'INSTRUCCIONS D’INTERPRETACIÓ PER A LA IA:',
+    '1. El mapa és una quadrícula 2D on tots els cubs són quadrats de la mateixa mida.',
+    '2. Sistema de coordenades normalitzat: origen (0, 0) a la cantonada superior esquerra.',
+    '   - X creix cap a la dreta (0 fins a amplada - 1).',
+    '   - Y creix cap avall (0 fins a alçada - 1).',
+    '3. Cada caràcter de la graella ASCII correspon a una cel·la exacta (x, y).',
+    '4. Els cubs normals tenen colors plans sense decoració; els 3 cubs especials són grocs amb un quadrat interior.',
+    '',
+    'LLEGENDA DE CUBS NORMALS:',
+    '  [.]  Espai buit / aire (sense bloc)',
+    '  [#]  NEGRE - Terra o bloc sòlid',
+    '  [~]  BLAU - Buit o aigua (zona on el jugador cau cap avall)',
+    '  [^]  VERMELL - Plataforma que fa saltar el jugador',
+    '  [*]  GRIS - Punxes',
+    '  [G]  VERD - Gema col·leccionable (màxim 24 per mapa)',
+    '  [D]  GROC - Porta de final de nivell',
+    '  [B]  TARONJA - Caixa (màxim 6 per mapa)',
+    '',
+    'LLEGENDA DE CUBS ESPECIALS (CUB GROC AMB QUADRAT INTERIOR):',
+    '  [T]  GROC + quadrat interior NEGRE - Turbo',
+    '  [V]  GROC + quadrat interior VERD - Velocitat x1',
+    '  [Y]  GROC + quadrat interior LILA - Canvi de gravetat',
+    '',
+  ];
+
+  const area = bounds.width * bounds.height;
+  if (bounds.width > 0 && bounds.height > 0 && area <= 60000) {
+    const grid: string[][] = Array.from({ length: bounds.height }, () =>
+      Array<string>(bounds.width).fill('.'),
+    );
+    for (const t of normalizedTiles) {
+      grid[t.y][t.x] = CUBE_DEFINITIONS[t.type].asciiChar;
+    }
+
+    lines.push('REPRESENTACIÓ VISUAL DEL MAPA (GRAELLA ASCII):');
+    const colHeaderTens =
+      '     ' +
+      Array.from({ length: bounds.width }, (_, i) =>
+        i % 10 === 0 ? String(Math.floor(i / 10) % 10) : ' ',
+      ).join('');
+    const colHeaderUnits =
+      '     ' +
+      Array.from({ length: bounds.width }, (_, i) => String(i % 10)).join('');
+    if (bounds.width <= 160) {
+      lines.push(colHeaderTens);
+      lines.push(colHeaderUnits);
+    }
+    for (let y = 0; y < bounds.height; y++) {
+      const rowLabel = String(y).padStart(3, ' ');
+      lines.push(`${rowLabel}: ${grid[y].join('')}`);
+    }
+    lines.push('');
+  } else if (tiles.length > 0) {
+    lines.push(
+      `[Nota: L'àrea total (${bounds.width}x${bounds.height}) supera les 60.000 cel·les per dibuixar en ASCII complet; consulta la llista de coordenades tot seguit.]`,
+    );
+    lines.push('');
+  }
+
+  lines.push('LLISTA DE COORDENADES NORMALITZADES (x, y, tipus, símbol):');
+  for (const t of normalizedTiles) {
+    const def = CUBE_DEFINITIONS[t.type];
+    lines.push(`(${t.x}, ${t.y}) -> ${t.type} [${def.asciiChar}] (${def.label})`);
+  }
+
+  return lines.join('\n');
+}
+
+export function triggerTxtDownload(params: {
+  creatorName: string;
+  mapName: string;
+  mapNumber: number;
+  tiles: TileEntry[];
+  createdAt?: string;
+}): void {
+  const txtContent = buildExportTxt(params);
+  const safeName =
+    params.mapName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/gi, '-')
+      .replace(/^-+|-+$/g, '') || 'mapa';
+  const filename = `mapa-${params.mapNumber}-${safeName}.txt`;
+  const blob = new Blob([txtContent], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
