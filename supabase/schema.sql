@@ -1,6 +1,5 @@
 -- Executa aquest script a l'Editor SQL de Supabase (SQL Editor -> New query)
--- Permet llegir i publicar mapes a la taula `mapes` sense inici de sessió d'usuari.
--- L'esborrat queda protegit perquè només el servidor Express amb clau de servei (o rol autoritzat) el pugui executar.
+-- Permet llegir, publicar i esborrar mapes a la taula `mapes` directament des de l'aplicació web.
 
 create table if not exists public.mapes (
   id bigint generated always as identity primary key,
@@ -24,6 +23,9 @@ alter table public.mapes enable row level security;
 drop policy if exists "Usuaris autenticats poden veure tots els mapes" on public.mapes;
 drop policy if exists "Usuaris autenticats poden inserir els seus mapes" on public.mapes;
 drop policy if exists "Només el creador pot esborrar el seu mapa" on public.mapes;
+drop policy if exists "Tothom pot veure tots els mapes" on public.mapes;
+drop policy if exists "Tothom pot publicar nous mapes" on public.mapes;
+drop policy if exists "Permetre esborrar mapes" on public.mapes;
 
 create policy "Tothom pot veure tots els mapes"
   on public.mapes
@@ -36,3 +38,9 @@ create policy "Tothom pot publicar nous mapes"
   for insert
   to anon, authenticated
   with check (true);
+
+create policy "Permetre esborrar mapes"
+  on public.mapes
+  for delete
+  to anon, authenticated
+  using (true);

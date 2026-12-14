@@ -30,7 +30,7 @@ interface MapGalleryProps {
   loading: boolean;
   error: string | null;
   isAdmin: boolean;
-  onAdminLogin: (password: string) => Promise<void>;
+  onActivateAdmin: () => void;
   onAdminLogout: () => void;
   onRefresh: () => void;
   onOpenInEditor: (map: SubmittedMapRecord) => void;
@@ -43,7 +43,7 @@ export const MapGallery: React.FC<MapGalleryProps> = ({
   loading,
   error,
   isAdmin,
-  onAdminLogin,
+  onActivateAdmin,
   onAdminLogout,
   onRefresh,
   onOpenInEditor,
@@ -55,7 +55,6 @@ export const MapGallery: React.FC<MapGalleryProps> = ({
   // Admin password modal state
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [adminPassword, setAdminPassword] = useState('');
-  const [adminChecking, setAdminChecking] = useState(false);
   const [adminError, setAdminError] = useState<string | null>(null);
 
   // Confirm delete modal state
@@ -96,25 +95,20 @@ export const MapGallery: React.FC<MapGalleryProps> = ({
     });
   };
 
-  const handleAdminSubmit = async (e: React.FormEvent) => {
+  const handleAdminSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setAdminError(null);
-    if (!adminPassword) {
+    if (!adminPassword.trim()) {
       setAdminError('Introdueix la contrasenya.');
       return;
     }
 
-    setAdminChecking(true);
-    try {
-      await onAdminLogin(adminPassword);
+    if (adminPassword.trim() === 'Hblack378') {
       setAdminPassword('');
       setAdminModalOpen(false);
-    } catch (err: unknown) {
-      setAdminError(
-        err instanceof Error ? err.message : 'Contrasenya incorrecta.',
-      );
-    } finally {
-      setAdminChecking(false);
+      onActivateAdmin();
+    } else {
+      setAdminError('Contrasenya incorrecta.');
     }
   };
 
@@ -430,10 +424,9 @@ export const MapGallery: React.FC<MapGalleryProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={adminChecking}
-                  className="px-4 py-2 text-xs font-semibold rounded-md bg-amber-400 text-[#0D1117] hover:bg-amber-300 disabled:opacity-50 transition-colors cursor-pointer"
+                  className="px-4 py-2 text-xs font-semibold rounded-md bg-amber-400 text-[#0D1117] hover:bg-amber-300 transition-colors cursor-pointer"
                 >
-                  {adminChecking ? 'Comprovant...' : 'Entrar'}
+                  Entrar
                 </button>
               </div>
             </form>

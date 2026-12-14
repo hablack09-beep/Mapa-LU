@@ -120,32 +120,22 @@ export async function insertSubmittedMap(params: {
   return data as SubmittedMapRecord;
 }
 
-export async function verifyAdminPasswordOnServer(password: string): Promise<string> {
-  const res = await fetch('/api/admin/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ password }),
-  });
-  const data = (await res.json()) as { token?: string; error?: string };
-  if (!res.ok || !data.token) {
-    throw new Error(data.error ?? 'Contrasenya incorrecta.');
-  }
-  return data.token;
-}
+export async function deleteSubmittedMap(id: number): Promise<void> {
+  const client = requireClient();
+  const { data, error } = await client
+    .from('mapes')
+    .delete()
+    .eq('id', id)
+    .select('id');
 
-export async function deleteSubmittedMapAsAdmin(
-  id: number,
-  adminToken: string,
-): Promise<void> {
-  const res = await fetch(`/api/maps/${id}`, {
-    method: 'DELETE',
-    headers: {
-      Authorization: `Bearer ${adminToken}`,
-    },
-  });
-  const data = (await res.json()) as { ok?: boolean; error?: string };
-  if (!res.ok) {
-    throw new Error(data.error ?? 'No s’ha pogut esborrar el mapa.');
+  if (error) {
+    throw new Error(mapSupabaseError(error.message));
+  }
+
+  if (!data || data.length === 0) {
+    throw new Error(
+      'No s’ha pogut esborrar el mapa a Supabase. Comprova que la política RLS de DELETE estigui aplicada.',
+    );
   }
 }
 

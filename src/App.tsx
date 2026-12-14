@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  deleteSubmittedMapAsAdmin,
+  deleteSubmittedMap,
   fetchSubmittedMaps,
   insertSubmittedMap,
-  verifyAdminPasswordOnServer,
 } from './lib/supabase.ts';
 import {
   applyDeltaToMap,
@@ -91,9 +90,8 @@ export default function App() {
   // Navigation
   const [activeView, setActiveView] = useState<AppView>('editor');
 
-  // Admin session token held strictly in React state memory
-  const [adminToken, setAdminToken] = useState<string | null>(null);
-  const isAdmin = adminToken !== null;
+  // Admin mode state (validated directly in browser)
+  const [isAdmin, setIsAdmin] = useState(false);
 
   // Editor state
   const [cells, setCells] = useState<Map<string, CubeType>>(initialDraft.cells);
@@ -542,24 +540,23 @@ export default function App() {
     showToast(`Carregat el mapa #${map.numero_mapa} «${map.nom_mapa}» a l’editor.`, 'info');
   };
 
-  const handleAdminLogin = async (password: string) => {
-    const token = await verifyAdminPasswordOnServer(password);
-    setAdminToken(token);
+  const handleActivateAdmin = () => {
+    setIsAdmin(true);
     showToast('Mode Admin activat.', 'info');
   };
 
   const handleAdminLogout = () => {
-    setAdminToken(null);
+    setIsAdmin(false);
     showToast('Has sortit del mode Admin.', 'info');
   };
 
   const handleDeleteMap = async (id: number) => {
-    if (!adminToken) {
+    if (!isAdmin) {
       showToast('Cal activar el mode Admin per esborrar mapes.', 'error');
       return;
     }
     try {
-      await deleteSubmittedMapAsAdmin(id, adminToken);
+      await deleteSubmittedMap(id);
       setSubmittedMaps((prev) => prev.filter((m) => m.id !== id));
       showToast('Mapa esborrat definitivament.', 'info');
     } catch (err: unknown) {
@@ -693,7 +690,7 @@ export default function App() {
           loading={galleryLoading}
           error={galleryError}
           isAdmin={isAdmin}
-          onAdminLogin={handleAdminLogin}
+          onActivateAdmin={handleActivateAdmin}
           onAdminLogout={handleAdminLogout}
           onRefresh={loadGalleryMaps}
           onOpenInEditor={handleOpenMapInEditor}
