@@ -1,0 +1,395 @@
+import {
+  CUBE_DEFINITIONS,
+  MAX_BOXES,
+  MAX_GEMS,
+  computeBounds,
+  type CubeType,
+  type MapBounds,
+  type TileEntry,
+} from '../types/map.ts';
+
+export interface CellDelta {
+  x: number;
+  y: number;
+  prev: CubeType | null;
+  next: CubeType | null;
+}
+
+export interface SelectionRect {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+export interface NormalizedRect {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  width: number;
+  height: number;
+}
+
+export function makeKey(x: number, y: number): string {
+  return `${x},${y}`;
+}
+
+export function parseKey(key: string): { x: number; y: number } {
+  const comma = key.indexOf(',');
+  return {
+    x: Number(key.slice(0, comma)),
+    y: Number(key.slice(comma + 1)),
+  };
+}
+
+export function normalizeRect(rect: SelectionRect): NormalizedRect {
+  const minX = Math.min(rect.x1, rect.x2);
+  const maxX = Math.max(rect.x1, rect.x2);
+  const minY = Math.min(rect.y1, rect.y2);
+  const maxY = Math.max(rect.y1, rect.y2);
+  return {
+    minX,
+    maxX,
+    minY,
+    maxY,
+    width: maxX - minX + 1,
+    height: maxY - minY + 1,
+  };
+}
+
+export function countMapLimits(cells: Map<string, CubeType>): {
+  gems: number;
+  boxes: number;
+} {
+  let gems = 0;
+  let boxes = 0;
+  for (const type of cells.values()) {
+    if (type === 'gem') gems++;
+    else if (type === 'box') boxes++;
+  }
+  return { gems, boxes };
+}
+
+export function mapToTiles(cells: Map<string, CubeType>): TileEntry[] {
+  const tiles: TileEntry[] = [];
+  for (const [key, type] of cells.entries()) {
+    const { x, y } = parseKey(key);
+    tiles.push({ x, y, type });
+  }
+  tiles.sort((a, b) => (a.y !== b.y ? a.y - b.y : a.x - b.x));
+  return tiles;
+}
+
+export function tilesToMap(tiles: TileEntry[]): Map<string, CubeType> {
+  const map = new Map<string, CubeType>();
+  for (const t of tiles) {
+    map.set(makeKey(t.x, t.y), t.type);
+  }
+  return map;
+}
+
+/**
+ * Draws a single cube on a 2D canvas context.
+ * Normal cubes are strictly flat solid squares with zero textures or inner decoration.
+ * Special cubes are yellow squares with a smaller centered square inside.
+ */
+export function drawCubeOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  screenX: number,
+  screenY: number,
+  size: number,
+  type: CubeType,
+): void {
+  const def = CUBE_DEFINITIONS[type];
+  ctx.fillStyle = def.color;
+  ctx.fillRect(screenX, screenY, size, size);
+
+  if (def.category === 'special' && def.innerColor) {
+    const innerSize = Math.max(2, Math.round(size * 0.44));
+    const offset = Math.floor((size - innerSize) / 2);
+    ctx.fillStyle = def.innerColor;
+    ctx.fillRect(screenX + offset, screenY + offset, innerSize, innerSize);
+  }
+}
+
+/**
+ * Bresenham integer line coordinates so dragging paints unbroken lines.
+ */
+export function getLineCoords(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): Array<{ x: number; y: number }> {
+  const coords: Array<{ x: number; y: number }> = [];
+  let cx = x0;
+  let cy = y0;
+  const dx = Math.abs(x1 - x0);
+  const dy = Math.abs(y1 - y0);
+  const sx = x0 < x1 ? 1 : -1;
+  const sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+
+  while (true) {
+    coords.push({ x: cx, y: cy });
+    if (cx === x1 && cy === y1) break;
+    const e2 = 2 * err;
+    if (e2 > -dy) {
+      err -= dy;
+      cx += sx;
+    }
+    if (e2 < dx) {
+      err += dx;
+      cy += sy;
+    }
+  }
+  return coords;
+}
+
+export interface FloodFillResult {
+  delta: CellDelta[];
+  error?: string;
+}
+
+const MAX_FLOOD_FILL_CELLS = 4000;
+
+export function computeFloodFillDelta(
+  cells: Map<string, CubeType>,
+  startX: number,
+  startY: number,
+  replacement: CubeType | null,
+  viewportBounds: { minX: number; maxX: number; minY: number; maxY: number },
+  currentGems: number,
+  currentBoxes: number,
+): FloodFillResult {
+  const startKey = makeKey(startX, startY);
+  const target = cells.get(startKey) ?? null;
+
+  if (target === replacement) {
+    return { delta: [] };
+  }
+
+  // Determine safe bounding region when filling empty cells so an infinite grid cannot hang
+  let minBoundX = viewportBounds.minX - 8;
+  let maxBoundX = viewportBounds.maxX + 8;
+  let minBoundY = viewportBounds.minY - 8;
+  let maxBoundY = viewportBounds.maxY + 8;
+
+  if (cells.size > 0) {
+    for (const key of cells.keys()) {
+      const { x, y } = parseKey(key);
+      if (x - 8 < minBoundX) minBoundX = x - 8;
+      if (x + 8 > maxBoundX) maxBoundX = x + 8;
+      if (y - 8 < minBoundY) minBoundY = y - 8;
+      if (y + 8 > maxBoundY) maxBoundY = y + 8;
+    }
+  }
+
+  const queue: Array<{ x: number; y: number }> = [{ x: startX, y: startY }];
+  const visited = new Set<string>([startKey]);
+  const delta: CellDelta[] = [];
+
+  let head = 0;
+  let hitEmptyBoundary = false;
+
+  while (head < queue.length) {
+    const { x, y } = queue[head++];
+    const key = makeKey(x, y);
+    const cellVal = cells.get(key) ?? null;
+    if (cellVal !== target) continue;
+
+    delta.push({ x, y, prev: cellVal, next: replacement });
+
+    if (delta.length >= MAX_FLOOD_FILL_CELLS) {
+      return {
+        delta: [],
+        error: `La zona supera el límit segur de ${MAX_FLOOD_FILL_CELLS} cel·les per operació. Tanca el perímetre abans d'omplir.`,
+      };
+    }
+
+    const neighbors = [
+      { x: x + 1, y },
+      { x: x - 1, y },
+      { x, y: y + 1 },
+      { x, y: y - 1 },
+    ];
+
+    for (const n of neighbors) {
+      if (target === null) {
+        if (
+          n.x < minBoundX ||
+          n.x > maxBoundX ||
+          n.y < minBoundY ||
+          n.y > maxBoundY
+        ) {
+          hitEmptyBoundary = true;
+          continue;
+        }
+      }
+      const nKey = makeKey(n.x, n.y);
+      if (!visited.has(nKey)) {
+        visited.add(nKey);
+        if ((cells.get(nKey) ?? null) === target) {
+          queue.push(n);
+        }
+      }
+    }
+  }
+
+  if (hitEmptyBoundary && target === null && delta.length > 1500) {
+    return {
+      delta: [],
+      error: "No es pot omplir una zona oberta infinita. Tanca el contorn amb blocs primer.",
+    };
+  }
+
+  // Enforce strict gem and box limits
+  let gemDiff = 0;
+  let boxDiff = 0;
+  for (const d of delta) {
+    if (d.prev === 'gem') gemDiff--;
+    if (d.next === 'gem') gemDiff++;
+    if (d.prev === 'box') boxDiff--;
+    if (d.next === 'box') boxDiff++;
+  }
+
+  if (currentGems + gemDiff > MAX_GEMS) {
+    return {
+      delta: [],
+      error: `Aquesta operació col·locaria ${currentGems + gemDiff} gemmes (màxim permès: ${MAX_GEMS}).`,
+    };
+  }
+
+  if (currentBoxes + boxDiff > MAX_BOXES) {
+    return {
+      delta: [],
+      error: `Aquesta operació col·locaria ${currentBoxes + boxDiff} caixes (màxim permès: ${MAX_BOXES}).`,
+    };
+  }
+
+  return { delta };
+}
+
+export function applyDeltaToMap(
+  cells: Map<string, CubeType>,
+  delta: CellDelta[],
+  direction: 'forward' | 'backward',
+): Map<string, CubeType> {
+  const nextMap = new Map(cells);
+  for (const item of delta) {
+    const val = direction === 'forward' ? item.next : item.prev;
+    const key = makeKey(item.x, item.y);
+    if (val === null) {
+      nextMap.delete(key);
+    } else {
+      nextMap.set(key, val);
+    }
+  }
+  return nextMap;
+}
+
+export interface ExportedMapJson {
+  version: number;
+  creatorName: string;
+  mapName: string;
+  mapNumber: number;
+  createdAt: string;
+  bounds: MapBounds;
+  stats: {
+    totalTiles: number;
+    gems: number;
+    boxes: number;
+  };
+  legend: Record<
+    CubeType,
+    { label: string; color: string; innerColor?: string; category: string }
+  >;
+  tiles: TileEntry[];
+  normalizedTiles: TileEntry[];
+  grid?: Array<Array<CubeType | null>>;
+}
+
+export function buildExportJson(params: {
+  creatorName: string;
+  mapName: string;
+  mapNumber: number;
+  tiles: TileEntry[];
+  createdAt?: string;
+}): ExportedMapJson {
+  const { creatorName, mapName, mapNumber, tiles, createdAt } = params;
+  const bounds = computeBounds(tiles);
+  let gems = 0;
+  let boxes = 0;
+  for (const t of tiles) {
+    if (t.type === 'gem') gems++;
+    else if (t.type === 'box') boxes++;
+  }
+
+  const normalizedTiles = tiles.map((t) => ({
+    x: t.x - bounds.minX,
+    y: t.y - bounds.minY,
+    type: t.type,
+  }));
+
+  const legend = Object.fromEntries(
+    Object.entries(CUBE_DEFINITIONS).map(([k, v]) => [
+      k,
+      {
+        label: v.label,
+        color: v.color,
+        ...(v.innerColor ? { innerColor: v.innerColor } : {}),
+        category: v.category,
+      },
+    ]),
+  ) as ExportedMapJson['legend'];
+
+  const exported: ExportedMapJson = {
+    version: 1,
+    creatorName,
+    mapName,
+    mapNumber,
+    createdAt: createdAt ?? new Date().toISOString(),
+    bounds,
+    stats: {
+      totalTiles: tiles.length,
+      gems,
+      boxes,
+    },
+    legend,
+    tiles,
+    normalizedTiles,
+  };
+
+  if (bounds.width > 0 && bounds.height > 0 && bounds.width * bounds.height <= 250000) {
+    const grid: Array<Array<CubeType | null>> = Array.from(
+      { length: bounds.height },
+      () => Array<CubeType | null>(bounds.width).fill(null),
+    );
+    for (const t of normalizedTiles) {
+      grid[t.y][t.x] = t.type;
+    }
+    exported.grid = grid;
+  }
+
+  return exported;
+}
+
+export function triggerJsonDownload(data: ExportedMapJson): void {
+  const safeName = data.mapName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gi, '-')
+    .replace(/^-+|-+$/g, '') || 'mapa';
+  const filename = `mapa-${data.mapNumber}-${safeName}.json`;
+  const blob = new Blob([JSON.stringify(data, null, 2)], {
+    type: 'application/json',
+  });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}

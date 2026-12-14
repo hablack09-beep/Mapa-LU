@@ -1,0 +1,6 @@
+{
+  "name": "PixelForge 2D — Creador de Mapes",
+  "description": "Editor visual de nivells sense límits per a videojocs de plataformes 2D amb enviament a base de dades i exportació en JSON.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
