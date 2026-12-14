@@ -1,25 +1,20 @@
 import React from 'react';
-import { LogIn, LogOut } from 'lucide-react';
-import type { SupabaseUser } from '../lib/supabase.ts';
+import { Download } from 'lucide-react';
 
 export type AppView = 'editor' | 'gallery';
 
 interface TopBarProps {
   activeView: AppView;
   onChangeView: (view: AppView) => void;
-  user: SupabaseUser | null;
-  authLoading: boolean;
-  onOpenAuthModal: () => void;
-  onSignOut: () => void;
+  hasTiles: boolean;
+  onExportLocalJson: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
   activeView,
   onChangeView,
-  user,
-  authLoading,
-  onOpenAuthModal,
-  onSignOut,
+  hasTiles,
+  onExportLocalJson,
 }) => {
   return (
     <header className="h-14 shrink-0 border-b border-white/[0.08] bg-[#131924] px-6 flex items-center justify-between gap-8">
@@ -56,35 +51,16 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
       </nav>
 
-      <div className="flex items-center gap-3 shrink-0">
-        {authLoading ? (
-          <span className="text-xs text-[#8B949E] whitespace-nowrap shrink-0">
-            Comprovant sessió...
-          </span>
-        ) : user ? (
-          <div className="flex items-center gap-3 shrink-0">
-            <span className="hidden sm:inline-block text-xs text-[#C9D1D9] truncate max-w-[210px]">
-              {user.email}
-            </span>
-            <button
-              type="button"
-              onClick={onSignOut}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#E6EDF3] bg-[#1C2433] border border-white/[0.08] rounded-md hover:bg-[#232D3F] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Sortir</span>
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={onOpenAuthModal}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#0D1117] bg-amber-400 rounded-md hover:bg-amber-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <LogIn className="w-3.5 h-3.5" />
-            <span>Iniciar sessió</span>
-          </button>
-        )}
+      <div className="flex items-center shrink-0">
+        <button
+          type="button"
+          onClick={onExportLocalJson}
+          disabled={!hasTiles}
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-[#E6EDF3] bg-[#1C2433] border border-white/[0.08] rounded-md hover:bg-[#232D3F] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span>Exportar JSON</span>
+        </button>
       </div>
     </header>
   );

@@ -1,9 +1,9 @@
 -- Executa aquest script a l'Editor SQL de Supabase (SQL Editor -> New query)
--- Crea la taula `mapes`, les restriccions de límits i les polítiques RLS.
+-- Permet llegir i publicar mapes a la taula `mapes` sense inici de sessió d'usuari.
+-- L'esborrat queda protegit perquè només el servidor Express amb clau de servei (o rol autoritzat) el pugui executar.
 
 create table if not exists public.mapes (
   id bigint generated always as identity primary key,
-  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
   creador text not null check (char_length(trim(creador)) between 1 and 80),
   nom_mapa text not null check (char_length(trim(nom_mapa)) between 1 and 80),
   numero_mapa integer not null check (numero_mapa >= 1 and numero_mapa <= 99999),
@@ -15,22 +15,24 @@ create table if not exists public.mapes (
   created_at timestamptz not null default now()
 );
 
+-- Si la taula ja existia amb `user_id NOT NULL`, fes-lo opcional per permetre enviaments sense login:
+alter table public.mapes
+  drop column if exists user_id;
+
 alter table public.mapes enable row level security;
 
-create policy "Usuaris autenticats poden veure tots els mapes"
+drop policy if exists "Usuaris autenticats poden veure tots els mapes" on public.mapes;
+drop policy if exists "Usuaris autenticats poden inserir els seus mapes" on public.mapes;
+drop policy if exists "Només el creador pot esborrar el seu mapa" on public.mapes;
+
+create policy "Tothom pot veure tots els mapes"
   on public.mapes
   for select
-  to authenticated
+  to anon, authenticated
   using (true);
 
-create policy "Usuaris autenticats poden inserir els seus mapes"
+create policy "Tothom pot publicar nous mapes"
   on public.mapes
   for insert
-  to authenticated
-  with check (auth.uid() = user_id);
-
-create policy "Només el creador pot esborrar el seu mapa"
-  on public.mapes
-  for delete
-  to authenticated
-  using (auth.uid() = user_id);
+  to anon, authenticated
+  with check (true);

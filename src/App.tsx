@@ -1,15 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  deleteSubmittedMap,
+  deleteSubmittedMapAsAdmin,
   fetchSubmittedMaps,
   insertSubmittedMap,
-  isSupabaseConfigured,
-  supabase,
-  type SupabaseUser,
+  verifyAdminPasswordOnServer,
 } from './lib/supabase.ts';
 import {
   applyDeltaToMap,
   buildExportJson,
+  computeBorderWrapDelta,
   countMapLimits,
   makeKey,
   mapToTiles,
@@ -23,6 +22,8 @@ import {
   computeBounds,
   MAX_BOXES,
   MAX_GEMS,
+  MAX_GOALS,
+  MAX_STARTS,
   type CubeType,
   type EditorToolId,
   type PaintMode,
@@ -36,7 +37,6 @@ import { MapCanvas } from './components/MapCanvas.tsx';
 import { MapSubmissionPanel } from './components/MapSubmissionPanel.tsx';
 import { ConfirmClearModal } from './components/ConfirmClearModal.tsx';
 import { MapGallery } from './components/MapGallery.tsx';
-import { SupabaseAuthModal } from './components/SupabaseAuthModal.tsx';
 
 const ZOOM_STEPS = [8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64] as const;
 const DEFAULT_ZOOM_INDEX = 7; // 28px = 100%
@@ -88,13 +88,12 @@ function loadInitialDraft(): {
 export default function App() {
   const initialDraft = useMemo(() => loadInitialDraft(), []);
 
-  // Supabase Auth state
-  const [user, setUser] = useState<SupabaseUser | null>(null);
-  const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-
   // Navigation
   const [activeView, setActiveView] = useState<AppView>('editor');
+
+  // Admin session token held strictly in React state memory
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const isAdmin = adminToken !== null;
 
   // Editor state
   const [cells, setCells] = useState<Map<string, CubeType>>(initialDraft.cells);
@@ -140,41 +139,6 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // Listen to Supabase Auth session
-  useEffect(() => {
-    if (!supabase) {
-      setAuthLoading(false);
-      return;
-    }
-
-    let mounted = true;
-    supabase.auth
-      .getSession()
-      .then(({ data }) => {
-        if (mounted) {
-          setUser(data.session?.user ?? null);
-          setAuthLoading(false);
-        }
-      })
-      .catch(() => {
-        if (mounted) {
-          setAuthLoading(false);
-        }
-      });
-
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
-      setAuthLoading(false);
-    });
-
-    return () => {
-      mounted = false;
-      subscription.unsubscribe();
-    };
-  }, []);
-
   // Persist local draft safely
   useEffect(() => {
     try {
@@ -188,16 +152,17 @@ export default function App() {
     }
   }, [cells, creatorName, mapName, mapNumber]);
 
-  const { gems: gemCount, boxes: boxCount } = useMemo(
-    () => countMapLimits(cells),
-    [cells],
-  );
+  const {
+    gems: gemCount,
+    boxes: boxCount,
+    starts: startCount,
+    goals: goalCount,
+  } = useMemo(() => countMapLimits(cells), [cells]);
 
   const tilesArray = useMemo(() => mapToTiles(cells), [cells]);
   const mapBounds = useMemo(() => computeBounds(tilesArray), [tilesArray]);
 
   const loadGalleryMaps = useCallback(async () => {
-    if (!user || !supabase) return;
     setGalleryLoading(true);
     setGalleryError(null);
     try {
@@ -210,25 +175,13 @@ export default function App() {
     } finally {
       setGalleryLoading(false);
     }
-  }, [user]);
+  }, []);
 
   useEffect(() => {
-    if (user && activeView === 'gallery') {
+    if (activeView === 'gallery') {
       loadGalleryMaps();
     }
-  }, [user, activeView, loadGalleryMaps]);
-
-  const handleSignOut = useCallback(async () => {
-    if (!supabase) return;
-    try {
-      await supabase.auth.signOut();
-      setUser(null);
-      setSubmittedMaps([]);
-      showToast('Sessió tancada.', 'info');
-    } catch {
-      showToast('Error en tancar la sessió.', 'error');
-    }
-  }, [showToast]);
+  }, [activeView, loadGalleryMaps]);
 
   const commitDelta = useCallback((delta: CellDelta[]) => {
     if (delta.length === 0) return;
@@ -261,6 +214,20 @@ export default function App() {
       return prev.slice(0, -1);
     });
   }, []);
+
+  const handleWrapBorder = useCallback(() => {
+    const result = computeBorderWrapDelta(cells);
+    if (result.error) {
+      showToast(result.error, 'warning');
+      return;
+    }
+    if (result.delta.length === 0) {
+      showToast('El mapa ja està rodejat per la frontera delimitadora.', 'info');
+      return;
+    }
+    commitDelta(result.delta);
+    showToast('Frontera delimitadora aplicada al voltant del mapa.', 'info');
+  }, [cells, commitDelta, showToast]);
 
   const handleClearAllConfirmed = useCallback(() => {
     setClearModalOpen(false);
@@ -350,7 +317,7 @@ export default function App() {
 
   // Global keyboard shortcuts for fast level design
   useEffect(() => {
-    if (activeView !== 'editor' || authModalOpen) return;
+    if (activeView !== 'editor') return;
 
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -420,6 +387,12 @@ export default function App() {
       } else if (k === 'g') {
         setPaintMode('fill');
         setIsPanningMode(false);
+      } else if (k === 'i') {
+        setActiveTool('start');
+        setIsPanningMode(false);
+      } else if (k === 'f') {
+        setActiveTool('border');
+        setIsPanningMode(false);
       } else if (k === '1') {
         setActiveTool('solid');
         setIsPanningMode(false);
@@ -457,7 +430,6 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     activeView,
-    authModalOpen,
     clipboard,
     handleCopySelection,
     handleDeleteSelection,
@@ -472,11 +444,6 @@ export default function App() {
     e.preventDefault();
     setSubmitError(null);
     setSubmitSuccessMessage(null);
-
-    if (!user) {
-      setAuthModalOpen(true);
-      return;
-    }
 
     const trimmedCreator = creatorName.trim();
     const trimmedMap = mapName.trim();
@@ -498,6 +465,18 @@ export default function App() {
       setSubmitError('El mapa està buit. Pinta alguns cubs abans d’enviar-lo.');
       return;
     }
+    if (startCount !== MAX_STARTS) {
+      setSubmitError(
+        `Cal col·locar exactament ${MAX_STARTS} punt d’inici turquesa abans d’enviar.`,
+      );
+      return;
+    }
+    if (goalCount !== MAX_GOALS) {
+      setSubmitError(
+        `Cal col·locar exactament ${MAX_GOALS} porta final groga abans d’enviar.`,
+      );
+      return;
+    }
     if (gemCount > MAX_GEMS) {
       setSubmitError(`S’ha superat el màxim de ${MAX_GEMS} gemmes verdes.`);
       return;
@@ -510,7 +489,6 @@ export default function App() {
     setIsSubmitting(true);
     try {
       const saved = await insertSubmittedMap({
-        userId: user.id,
         creador: trimmedCreator,
         nomMapa: trimmedMap,
         numeroMapa: parsedNum,
@@ -518,7 +496,7 @@ export default function App() {
       });
 
       setSubmitSuccessMessage(
-        `Mapa #${saved.numero_mapa} «${saved.nom_mapa}» enviat correctament a Supabase.`,
+        `Mapa #${saved.numero_mapa} «${saved.nom_mapa}» enviat correctament.`,
       );
       setSubmittedMaps((prev) => [saved, ...prev]);
     } catch (err: unknown) {
@@ -564,16 +542,31 @@ export default function App() {
     showToast(`Carregat el mapa #${map.numero_mapa} «${map.nom_mapa}» a l’editor.`, 'info');
   };
 
+  const handleAdminLogin = async (password: string) => {
+    const token = await verifyAdminPasswordOnServer(password);
+    setAdminToken(token);
+    showToast('Mode Admin activat.', 'info');
+  };
+
+  const handleAdminLogout = () => {
+    setAdminToken(null);
+    showToast('Has sortit del mode Admin.', 'info');
+  };
+
   const handleDeleteMap = async (id: number) => {
+    if (!adminToken) {
+      showToast('Cal activar el mode Admin per esborrar mapes.', 'error');
+      return;
+    }
     try {
-      await deleteSubmittedMap(id);
+      await deleteSubmittedMapAsAdmin(id, adminToken);
       setSubmittedMaps((prev) => prev.filter((m) => m.id !== id));
-      showToast('Mapa eliminat correctament.', 'info');
+      showToast('Mapa esborrat definitivament.', 'info');
     } catch (err: unknown) {
-      showToast(
-        err instanceof Error ? err.message : 'Error eliminant el mapa.',
-        'error',
-      );
+      const msg =
+        err instanceof Error ? err.message : 'No s’ha pogut esborrar el mapa.';
+      showToast(msg, 'error');
+      throw err;
     }
   };
 
@@ -588,10 +581,8 @@ export default function App() {
       <TopBar
         activeView={activeView}
         onChangeView={setActiveView}
-        user={user}
-        authLoading={authLoading}
-        onOpenAuthModal={() => setAuthModalOpen(true)}
-        onSignOut={handleSignOut}
+        hasTiles={tilesArray.length > 0}
+        onExportLocalJson={handleExportLocalJson}
       />
 
       {toast && (
@@ -624,6 +615,7 @@ export default function App() {
             onZoomIn={() => handleZoomStep(1)}
             onZoomOut={() => handleZoomStep(-1)}
             onResetView={handleResetView}
+            onWrapBorder={handleWrapBorder}
             onRequestClearAll={() => setClearModalOpen(true)}
             hasTiles={cells.size > 0}
             gemCount={gemCount}
@@ -643,6 +635,8 @@ export default function App() {
               onSelectTool={handleSelectTool}
               gemCount={gemCount}
               boxCount={boxCount}
+              startCount={startCount}
+              goalCount={goalCount}
             />
 
             <MapCanvas
@@ -655,6 +649,8 @@ export default function App() {
               camY={camY}
               gemCount={gemCount}
               boxCount={boxCount}
+              startCount={startCount}
+              goalCount={goalCount}
               selection={selection}
               clipboard={clipboard}
               isPasteMode={isPasteMode}
@@ -679,9 +675,9 @@ export default function App() {
               tileCount={tilesArray.length}
               gemCount={gemCount}
               boxCount={boxCount}
+              startCount={startCount}
+              goalCount={goalCount}
               bounds={mapBounds}
-              user={user}
-              onOpenAuthModal={() => setAuthModalOpen(true)}
               isSubmitting={isSubmitting}
               submitError={submitError}
               submitSuccessMessage={submitSuccessMessage}
@@ -693,11 +689,12 @@ export default function App() {
         </div>
       ) : (
         <MapGallery
-          user={user}
           maps={submittedMaps}
           loading={galleryLoading}
           error={galleryError}
-          onOpenAuthModal={() => setAuthModalOpen(true)}
+          isAdmin={isAdmin}
+          onAdminLogin={handleAdminLogin}
+          onAdminLogout={handleAdminLogout}
           onRefresh={loadGalleryMaps}
           onOpenInEditor={handleOpenMapInEditor}
           onDeleteMap={handleDeleteMap}
@@ -710,12 +707,6 @@ export default function App() {
         tileCount={cells.size}
         onCancel={() => setClearModalOpen(false)}
         onConfirm={handleClearAllConfirmed}
-      />
-
-      <SupabaseAuthModal
-        open={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-        onSuccess={(msg) => showToast(msg, 'info')}
       />
     </div>
   );

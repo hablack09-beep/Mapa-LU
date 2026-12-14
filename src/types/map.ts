@@ -3,9 +3,11 @@ export type CubeType =
   | 'void'
   | 'bounce'
   | 'spikes'
+  | 'start'
   | 'gem'
   | 'goal'
   | 'box'
+  | 'border'
   | 'turbo'
   | 'speed_x1'
   | 'gravity';
@@ -37,7 +39,6 @@ export interface MapDataPayload {
 
 export interface SubmittedMapRecord {
   id: number;
-  user_id: string;
   creador: string;
   nom_mapa: string;
   numero_mapa: number;
@@ -51,6 +52,8 @@ export interface SubmittedMapRecord {
 
 export const MAX_GEMS = 24;
 export const MAX_BOXES = 6;
+export const MAX_STARTS = 1;
+export const MAX_GOALS = 1;
 
 export interface CubeDefinition {
   type: CubeType;
@@ -96,6 +99,15 @@ export const CUBE_DEFINITIONS: Record<CubeType, CubeDefinition> = {
     category: 'normal',
     asciiChar: '*',
   },
+  start: {
+    type: 'start',
+    label: "Punt d'inici",
+    description: 'Punt d’inici turquesa del jugador',
+    color: '#14B8A6',
+    category: 'normal',
+    asciiChar: 'S',
+    limit: MAX_STARTS,
+  },
   gem: {
     type: 'gem',
     label: 'Gema verda',
@@ -112,6 +124,7 @@ export const CUBE_DEFINITIONS: Record<CubeType, CubeDefinition> = {
     color: '#FACC15',
     category: 'normal',
     asciiChar: 'D',
+    limit: MAX_GOALS,
   },
   box: {
     type: 'box',
@@ -121,6 +134,14 @@ export const CUBE_DEFINITIONS: Record<CubeType, CubeDefinition> = {
     category: 'normal',
     asciiChar: 'B',
     limit: MAX_BOXES,
+  },
+  border: {
+    type: 'border',
+    label: 'Frontera delimitadora',
+    description: 'Bloc color carn que rodeja i delimita el mapa',
+    color: '#F5C6A5',
+    category: 'normal',
+    asciiChar: 'F',
   },
   turbo: {
     type: 'turbo',
@@ -166,13 +187,15 @@ export const SIDEBAR_TOOLS: SidebarToolItem[] = [
   { id: 'void', order: 3, label: 'Buit blau', swatchColor: '#2563EB', shortcut: '2' },
   { id: 'bounce', order: 4, label: 'Plataforma de salt vermella', swatchColor: '#DC2626', shortcut: '3' },
   { id: 'spikes', order: 5, label: 'Punxes grises', swatchColor: '#71717A', shortcut: '4' },
-  { id: 'gem', order: 6, label: 'Gema verda', swatchColor: '#16A34A', shortcut: '5' },
-  { id: 'goal', order: 7, label: 'Porta final groga', swatchColor: '#FACC15', shortcut: '6' },
-  { id: 'box', order: 8, label: 'Caixa taronja', swatchColor: '#EA580C', shortcut: '7' },
-  { id: 'turbo', order: 9, label: 'Turbo', swatchColor: '#FACC15', innerColor: '#09090B', shortcut: '8' },
-  { id: 'speed_x1', order: 10, label: 'Velocitat x1', swatchColor: '#FACC15', innerColor: '#16A34A', shortcut: '9' },
-  { id: 'gravity', order: 11, label: 'Canvi de gravetat', swatchColor: '#FACC15', innerColor: '#9333EA', shortcut: '0' },
-  { id: 'eraser', order: 12, label: "Goma d'esborrar", shortcut: 'E' },
+  { id: 'start', order: 6, label: "Punt d'inici", swatchColor: '#14B8A6', shortcut: 'I' },
+  { id: 'gem', order: 7, label: 'Gema verda', swatchColor: '#16A34A', shortcut: '5' },
+  { id: 'goal', order: 8, label: 'Porta final groga', swatchColor: '#FACC15', shortcut: '6' },
+  { id: 'box', order: 9, label: 'Caixa taronja', swatchColor: '#EA580C', shortcut: '7' },
+  { id: 'border', order: 10, label: 'Frontera delimitadora', swatchColor: '#F5C6A5', shortcut: 'F' },
+  { id: 'turbo', order: 11, label: 'Turbo', swatchColor: '#FACC15', innerColor: '#09090B', shortcut: '8' },
+  { id: 'speed_x1', order: 12, label: 'Velocitat x1', swatchColor: '#FACC15', innerColor: '#16A34A', shortcut: '9' },
+  { id: 'gravity', order: 13, label: 'Canvi de gravetat', swatchColor: '#FACC15', innerColor: '#9333EA', shortcut: '0' },
+  { id: 'eraser', order: 14, label: "Goma d'esborrar", shortcut: 'E' },
 ];
 
 export const VALID_CUBE_TYPES = new Set<string>(Object.keys(CUBE_DEFINITIONS));

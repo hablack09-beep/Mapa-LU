@@ -3,6 +3,7 @@ import {
   ClipboardCopy,
   ClipboardPaste,
   Crosshair,
+  Frame,
   Hand,
   PaintBucket,
   Pencil,
@@ -28,6 +29,7 @@ interface EditorToolbarProps {
   onZoomIn: () => void;
   onZoomOut: () => void;
   onResetView: () => void;
+  onWrapBorder: () => void;
   onRequestClearAll: () => void;
   hasTiles: boolean;
   gemCount: number;
@@ -54,6 +56,7 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
   onZoomIn,
   onZoomOut,
   onResetView,
+  onWrapBorder,
   onRequestClearAll,
   hasTiles,
   gemCount,
@@ -186,6 +189,20 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
           </button>
         </div>
 
+        <div className="h-5 w-px bg-white/[0.08]" aria-hidden="true" />
+
+        {/* Automatic flesh border wrapper */}
+        <button
+          type="button"
+          onClick={onWrapBorder}
+          disabled={!hasTiles}
+          title="Rodejar tot el mapa automàticament amb el bloc de frontera color carn"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border border-white/[0.08] bg-[#171F2E] text-[#E6EDF3] hover:bg-[#202B3F] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Frame className="w-3.5 h-3.5 text-[#F5C6A5]" />
+          <span>Rodejar mapa</span>
+        </button>
+
         {/* Selection Clipboard Actions */}
         {(hasSelection || hasClipboard) && (
           <>
@@ -244,8 +261,16 @@ export const EditorToolbar: React.FC<EditorToolbarProps> = ({
         )}
       </div>
 
-      {/* Right side: Mandatory visible counters + Clear All */}
-      <div className="flex items-center gap-4 shrink-0">
+      {/* Right side: Jump note (left of gems) + visible GEMMES/CAIXES counters + Clear All */}
+      <div className="flex flex-wrap items-center gap-4 shrink-0">
+        <span className="text-xs font-medium text-[#C9D1D9] whitespace-nowrap">
+          El personatge fa un salt de 5 quadrats
+        </span>
+
+        <span className="text-white/20" aria-hidden="true">
+          ·
+        </span>
+
         <div className="flex items-center gap-4 font-mono text-xs tabular-nums">
           <span
             className={

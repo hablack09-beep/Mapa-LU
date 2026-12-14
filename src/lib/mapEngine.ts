@@ -2,6 +2,8 @@ import {
   CUBE_DEFINITIONS,
   MAX_BOXES,
   MAX_GEMS,
+  MAX_GOALS,
+  MAX_STARTS,
   computeBounds,
   type CubeType,
   type MapBounds,
@@ -61,14 +63,20 @@ export function normalizeRect(rect: SelectionRect): NormalizedRect {
 export function countMapLimits(cells: Map<string, CubeType>): {
   gems: number;
   boxes: number;
+  starts: number;
+  goals: number;
 } {
   let gems = 0;
   let boxes = 0;
+  let starts = 0;
+  let goals = 0;
   for (const type of cells.values()) {
     if (type === 'gem') gems++;
     else if (type === 'box') boxes++;
+    else if (type === 'start') starts++;
+    else if (type === 'goal') goals++;
   }
-  return { gems, boxes };
+  return { gems, boxes, starts, goals };
 }
 
 export function mapToTiles(cells: Map<string, CubeType>): TileEntry[] {
@@ -162,6 +170,8 @@ export function computeFloodFillDelta(
   viewportBounds: { minX: number; maxX: number; minY: number; maxY: number },
   currentGems: number,
   currentBoxes: number,
+  currentStarts: number,
+  currentGoals: number,
 ): FloodFillResult {
   const startKey = makeKey(startX, startY);
   const target = cells.get(startKey) ?? null;
@@ -170,7 +180,6 @@ export function computeFloodFillDelta(
     return { delta: [] };
   }
 
-  // Determine safe bounding region when filling empty cells so an infinite grid cannot hang
   let minBoundX = viewportBounds.minX - 8;
   let maxBoundX = viewportBounds.maxX + 8;
   let minBoundY = viewportBounds.minY - 8;
@@ -244,14 +253,19 @@ export function computeFloodFillDelta(
     };
   }
 
-  // Enforce strict gem and box limits
   let gemDiff = 0;
   let boxDiff = 0;
+  let startDiff = 0;
+  let goalDiff = 0;
   for (const d of delta) {
     if (d.prev === 'gem') gemDiff--;
     if (d.next === 'gem') gemDiff++;
     if (d.prev === 'box') boxDiff--;
     if (d.next === 'box') boxDiff++;
+    if (d.prev === 'start') startDiff--;
+    if (d.next === 'start') startDiff++;
+    if (d.prev === 'goal') goalDiff--;
+    if (d.next === 'goal') goalDiff++;
   }
 
   if (currentGems + gemDiff > MAX_GEMS) {
@@ -266,6 +280,94 @@ export function computeFloodFillDelta(
       delta: [],
       error: `Aquesta operació col·locaria ${currentBoxes + boxDiff} caixes (màxim permès: ${MAX_BOXES}).`,
     };
+  }
+
+  if (currentStarts + startDiff > MAX_STARTS) {
+    return {
+      delta: [],
+      error: `Només hi pot haver ${MAX_STARTS} punt d'inici turquesa per mapa.`,
+    };
+  }
+
+  if (currentGoals + goalDiff > MAX_GOALS) {
+    return {
+      delta: [],
+      error: `Només hi pot haver ${MAX_GOALS} porta final groga per mapa.`,
+    };
+  }
+
+  return { delta };
+}
+
+/**
+ * Generates an atomic delta that wraps the bounding box of all non-border tiles
+ * with a 1-cube-thick flesh-colored delimiter border, replacing any stale previous border.
+ */
+export function computeBorderWrapDelta(
+  cells: Map<string, CubeType>,
+): { delta: CellDelta[]; error?: string } {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let hasContent = false;
+
+  for (const [key, type] of cells.entries()) {
+    if (type === 'border') continue;
+    const { x, y } = parseKey(key);
+    hasContent = true;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+
+  if (!hasContent) {
+    return {
+      delta: [],
+      error: 'Pinta alguns blocs al mapa abans de rodejar-lo amb la frontera.',
+    };
+  }
+
+  const bMinX = minX - 1;
+  const bMaxX = maxX + 1;
+  const bMinY = minY - 1;
+  const bMaxY = maxY + 1;
+
+  const targetBorderKeys = new Set<string>();
+  for (let x = bMinX; x <= bMaxX; x++) {
+    targetBorderKeys.add(makeKey(x, bMinY));
+    targetBorderKeys.add(makeKey(x, bMaxY));
+  }
+  for (let y = bMinY + 1; y <= bMaxY - 1; y++) {
+    targetBorderKeys.add(makeKey(bMinX, y));
+    targetBorderKeys.add(makeKey(bMaxX, y));
+  }
+
+  if (targetBorderKeys.size > 20000) {
+    return {
+      delta: [],
+      error: 'El perímetre és massa gran per generar la frontera automàticament.',
+    };
+  }
+
+  const delta: CellDelta[] = [];
+
+  // Remove old border cells that are not on the new perimeter
+  for (const [key, type] of cells.entries()) {
+    if (type === 'border' && !targetBorderKeys.has(key)) {
+      const { x, y } = parseKey(key);
+      delta.push({ x, y, prev: 'border', next: null });
+    }
+  }
+
+  // Place new border cells around perimeter
+  for (const key of targetBorderKeys) {
+    const prev = cells.get(key) ?? null;
+    if (prev !== 'border') {
+      const { x, y } = parseKey(key);
+      delta.push({ x, y, prev, next: 'border' });
+    }
   }
 
   return { delta };
@@ -300,6 +402,8 @@ export interface ExportedMapJson {
     totalTiles: number;
     gems: number;
     boxes: number;
+    starts: number;
+    goals: number;
   };
   legend: Record<
     CubeType,
@@ -321,9 +425,13 @@ export function buildExportJson(params: {
   const bounds = computeBounds(tiles);
   let gems = 0;
   let boxes = 0;
+  let starts = 0;
+  let goals = 0;
   for (const t of tiles) {
     if (t.type === 'gem') gems++;
     else if (t.type === 'box') boxes++;
+    else if (t.type === 'start') starts++;
+    else if (t.type === 'goal') goals++;
   }
 
   const normalizedTiles = tiles.map((t) => ({
@@ -355,6 +463,8 @@ export function buildExportJson(params: {
       totalTiles: tiles.length,
       gems,
       boxes,
+      starts,
+      goals,
     },
     legend,
     tiles,
@@ -376,10 +486,11 @@ export function buildExportJson(params: {
 }
 
 export function triggerJsonDownload(data: ExportedMapJson): void {
-  const safeName = data.mapName
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/gi, '-')
-    .replace(/^-+|-+$/g, '') || 'mapa';
+  const safeName =
+    data.mapName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/gi, '-')
+      .replace(/^-+|-+$/g, '') || 'mapa';
   const filename = `mapa-${data.mapNumber}-${safeName}.json`;
   const blob = new Blob([JSON.stringify(data, null, 2)], {
     type: 'application/json',
@@ -419,7 +530,7 @@ export function buildExportTxt(params: {
 
   const lines: string[] = [
     '========================================================================',
-    `MAPA PER A JOC DE PLATAFORMES 2D`,
+    'MAPA PER A JOC DE PLATAFORMES 2D',
     `Nom del mapa: ${mapName}`,
     `Número del mapa: ${mapNumber}`,
     `Creador: ${creatorName}`,
@@ -442,9 +553,11 @@ export function buildExportTxt(params: {
     '  [~]  BLAU - Buit o aigua (zona on el jugador cau cap avall)',
     '  [^]  VERMELL - Plataforma que fa saltar el jugador',
     '  [*]  GRIS - Punxes',
+    '  [S]  TURQUESA - Punt d’inici (màxim 1 per mapa)',
     '  [G]  VERD - Gema col·leccionable (màxim 24 per mapa)',
-    '  [D]  GROC - Porta de final de nivell',
+    '  [D]  GROC - Porta de final de nivell (màxim 1 per mapa)',
     '  [B]  TARONJA - Caixa (màxim 6 per mapa)',
+    '  [F]  COLOR CARN - Frontera delimitadora del mapa',
     '',
     'LLEGENDA DE CUBS ESPECIALS (CUB GROC AMB QUADRAT INTERIOR):',
     '  [T]  GROC + quadrat interior NEGRE - Turbo',

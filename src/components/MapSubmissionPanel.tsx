@@ -1,7 +1,12 @@
 import React from 'react';
-import { CheckCircle2, Download, LogIn, Send } from 'lucide-react';
-import { MAX_BOXES, MAX_GEMS, type MapBounds } from '../types/map.ts';
-import type { SupabaseUser } from '../lib/supabase.ts';
+import { CheckCircle2, Download, Send } from 'lucide-react';
+import {
+  MAX_BOXES,
+  MAX_GEMS,
+  MAX_GOALS,
+  MAX_STARTS,
+  type MapBounds,
+} from '../types/map.ts';
 
 interface MapSubmissionPanelProps {
   creatorName: string;
@@ -13,9 +18,9 @@ interface MapSubmissionPanelProps {
   tileCount: number;
   gemCount: number;
   boxCount: number;
+  startCount: number;
+  goalCount: number;
   bounds: MapBounds;
-  user: SupabaseUser | null;
-  onOpenAuthModal: () => void;
   isSubmitting: boolean;
   submitError: string | null;
   submitSuccessMessage: string | null;
@@ -34,9 +39,9 @@ export const MapSubmissionPanel: React.FC<MapSubmissionPanelProps> = ({
   tileCount,
   gemCount,
   boxCount,
+  startCount,
+  goalCount,
   bounds,
-  user,
-  onOpenAuthModal,
   isSubmitting,
   submitError,
   submitSuccessMessage,
@@ -52,7 +57,12 @@ export const MapSubmissionPanel: React.FC<MapSubmissionPanelProps> = ({
     Number.isInteger(parsedNumber) &&
     parsedNumber >= 1;
 
-  const isWithinLimits = gemCount <= MAX_GEMS && boxCount <= MAX_BOXES;
+  const hasExactStartAndGoal =
+    startCount === MAX_STARTS && goalCount === MAX_GOALS;
+  const isWithinLimits =
+    gemCount <= MAX_GEMS &&
+    boxCount <= MAX_BOXES &&
+    hasExactStartAndGoal;
 
   return (
     <aside
@@ -142,6 +152,26 @@ export const MapSubmissionPanel: React.FC<MapSubmissionPanelProps> = ({
             </span>
           </div>
           <div className="flex items-center justify-between">
+            <span className="text-[#8B949E]">PUNT D&apos;INICI</span>
+            <span
+              className={`font-mono tabular-nums ${
+                startCount === MAX_STARTS ? 'text-teal-400' : 'text-amber-400'
+              }`}
+            >
+              {startCount}/{MAX_STARTS}
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-[#8B949E]">PORTA FINAL</span>
+            <span
+              className={`font-mono tabular-nums ${
+                goalCount === MAX_GOALS ? 'text-yellow-300' : 'text-amber-400'
+              }`}
+            >
+              {goalCount}/{MAX_GOALS}
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
             <span className="text-[#8B949E]">GEMMES</span>
             <span
               className={`font-mono tabular-nums ${
@@ -162,6 +192,12 @@ export const MapSubmissionPanel: React.FC<MapSubmissionPanelProps> = ({
             </span>
           </div>
         </div>
+
+        {tileCount > 0 && !hasExactStartAndGoal && (
+          <div className="p-2.5 rounded-md bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 leading-relaxed">
+            Cal col·locar exactament 1 Punt d&apos;inici turquesa i 1 Porta final groga abans d&apos;enviar.
+          </div>
+        )}
 
         {submitError && (
           <div
@@ -189,25 +225,16 @@ export const MapSubmissionPanel: React.FC<MapSubmissionPanelProps> = ({
         )}
 
         <div className="mt-auto pt-4 space-y-2.5">
-          {!user ? (
-            <button
-              type="button"
-              onClick={onOpenAuthModal}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-md bg-amber-400 text-[#0D1117] hover:bg-amber-300 transition-colors cursor-pointer"
-            >
-              <LogIn className="w-4 h-4" />
-              <span>Inicia sessió per enviar</span>
-            </button>
-          ) : (
-            <button
-              type="submit"
-              disabled={isSubmitting || !hasRequiredFields || tileCount === 0 || !isWithinLimits}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-md bg-amber-400 text-[#0D1117] hover:bg-amber-300 disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
-            >
-              <Send className="w-4 h-4" />
-              <span>{isSubmitting ? 'Enviant mapa...' : 'ENVIAR MAPA'}</span>
-            </button>
-          )}
+          <button
+            type="submit"
+            disabled={
+              isSubmitting || !hasRequiredFields || tileCount === 0 || !isWithinLimits
+            }
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-md bg-amber-400 text-[#0D1117] hover:bg-amber-300 disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
+          >
+            <Send className="w-4 h-4" />
+            <span>{isSubmitting ? 'Enviant mapa...' : 'ENVIAR MAPA'}</span>
+          </button>
 
           <button
             type="button"

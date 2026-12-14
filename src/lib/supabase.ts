@@ -1,8 +1,10 @@
-import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   computeBounds,
   MAX_BOXES,
   MAX_GEMS,
+  MAX_GOALS,
+  MAX_STARTS,
   type MapDataPayload,
   type SubmittedMapRecord,
   type TileEntry,
@@ -19,12 +21,10 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey)
   : null;
 
-export type SupabaseUser = User;
-
 function requireClient(): SupabaseClient {
   if (!supabase) {
     throw new Error(
-      'Falta configurar VITE_SUPABASE_URL i VITE_SUPABASE_ANON_KEY a les variables d’entorn.',
+      'No s’ha pogut connectar amb la base de dades Supabase en aquest entorn.',
     );
   }
   return supabase;
@@ -35,7 +35,7 @@ export async function fetchSubmittedMaps(): Promise<SubmittedMapRecord[]> {
   const { data, error } = await client
     .from('mapes')
     .select(
-      'id, user_id, creador, nom_mapa, numero_mapa, amplada, alcada, gemmes_count, caixes_count, dades_mapa, created_at',
+      'id, creador, nom_mapa, numero_mapa, amplada, alcada, gemmes_count, caixes_count, dades_mapa, created_at',
     )
     .order('created_at', { ascending: false });
 
@@ -47,22 +47,35 @@ export async function fetchSubmittedMaps(): Promise<SubmittedMapRecord[]> {
 }
 
 export async function insertSubmittedMap(params: {
-  userId: string;
   creador: string;
   nomMapa: string;
   numeroMapa: number;
   tiles: TileEntry[];
 }): Promise<SubmittedMapRecord> {
   const client = requireClient();
-  const { userId, creador, nomMapa, numeroMapa, tiles } = params;
+  const { creador, nomMapa, numeroMapa, tiles } = params;
 
   let gemmesCount = 0;
   let caixesCount = 0;
+  let startsCount = 0;
+  let goalsCount = 0;
   for (const t of tiles) {
     if (t.type === 'gem') gemmesCount++;
     else if (t.type === 'box') caixesCount++;
+    else if (t.type === 'start') startsCount++;
+    else if (t.type === 'goal') goalsCount++;
   }
 
+  if (startsCount !== MAX_STARTS) {
+    throw new Error(
+      `El mapa ha de tenir exactament ${MAX_STARTS} punt d’inici turquesa (ara en té ${startsCount}).`,
+    );
+  }
+  if (goalsCount !== MAX_GOALS) {
+    throw new Error(
+      `El mapa ha de tenir exactament ${MAX_GOALS} porta final groga (ara en té ${goalsCount}).`,
+    );
+  }
   if (gemmesCount > MAX_GEMS) {
     throw new Error(`S’ha superat el màxim de ${MAX_GEMS} gemmes verdes.`);
   }
@@ -86,7 +99,6 @@ export async function insertSubmittedMap(params: {
   const { data, error } = await client
     .from('mapes')
     .insert({
-      user_id: userId,
       creador,
       nom_mapa: nomMapa,
       numero_mapa: numeroMapa,
@@ -97,7 +109,7 @@ export async function insertSubmittedMap(params: {
       dades_mapa: dadesMapa,
     })
     .select(
-      'id, user_id, creador, nom_mapa, numero_mapa, amplada, alcada, gemmes_count, caixes_count, dades_mapa, created_at',
+      'id, creador, nom_mapa, numero_mapa, amplada, alcada, gemmes_count, caixes_count, dades_mapa, created_at',
     )
     .single();
 
@@ -108,33 +120,45 @@ export async function insertSubmittedMap(params: {
   return data as SubmittedMapRecord;
 }
 
-export async function deleteSubmittedMap(id: number): Promise<void> {
-  const client = requireClient();
-  const { error } = await client.from('mapes').delete().eq('id', id);
-  if (error) {
-    throw new Error(mapSupabaseError(error.message));
+export async function verifyAdminPasswordOnServer(password: string): Promise<string> {
+  const res = await fetch('/api/admin/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password }),
+  });
+  const data = (await res.json()) as { token?: string; error?: string };
+  if (!res.ok || !data.token) {
+    throw new Error(data.error ?? 'Contrasenya incorrecta.');
+  }
+  return data.token;
+}
+
+export async function deleteSubmittedMapAsAdmin(
+  id: number,
+  adminToken: string,
+): Promise<void> {
+  const res = await fetch(`/api/maps/${id}`, {
+    method: 'DELETE',
+    headers: {
+      Authorization: `Bearer ${adminToken}`,
+    },
+  });
+  const data = (await res.json()) as { ok?: boolean; error?: string };
+  if (!res.ok) {
+    throw new Error(data.error ?? 'No s’ha pogut esborrar el mapa.');
   }
 }
 
 export function mapSupabaseError(message: string): string {
   const lower = message.toLowerCase();
-  if (lower.includes('invalid login credentials')) {
-    return 'Correu electrònic o contrasenya incorrectes.';
-  }
-  if (lower.includes('email not confirmed')) {
-    return 'Cal confirmar el teu correu electrònic abans d’iniciar sessió.';
-  }
-  if (lower.includes('user already registered')) {
-    return 'Aquest correu electrònic ja està registrat. Prova d’iniciar sessió.';
-  }
-  if (lower.includes('password should be at least')) {
-    return 'La contrasenya ha de tenir almenys 6 caràcters.';
-  }
-  if (lower.includes('relation "public.mapes" does not exist') || lower.includes('could not find the table')) {
+  if (
+    lower.includes('relation "public.mapes" does not exist') ||
+    lower.includes('could not find the table')
+  ) {
     return 'La taula «mapes» encara no existeix a Supabase. Executa l’script SQL de configuració primer.';
   }
   if (lower.includes('row-level security')) {
-    return 'No tens permisos per realitzar aquesta acció a la taula «mapes».';
+    return 'Les polítiques RLS de la taula «mapes» bloquegen aquesta operació sense sessió. Actualitza l’script SQL de Supabase.';
   }
   if (lower.includes('gemmes_count')) {
     return `El servidor ha rebutjat el mapa perquè supera les ${MAX_GEMS} gemmes permeses.`;

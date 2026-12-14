@@ -4,6 +4,8 @@ import {
   CUBE_DEFINITIONS,
   MAX_BOXES,
   MAX_GEMS,
+  MAX_GOALS,
+  MAX_STARTS,
   type CubeType,
   type EditorToolId,
   type PaintMode,
@@ -30,6 +32,8 @@ interface MapCanvasProps {
   camY: number;
   gemCount: number;
   boxCount: number;
+  startCount: number;
+  goalCount: number;
   selection: SelectionRect | null;
   clipboard: TileEntry[] | null;
   isPasteMode: boolean;
@@ -51,6 +55,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
   camY,
   gemCount,
   boxCount,
+  startCount,
+  goalCount,
   selection,
   clipboard,
   isPasteMode,
@@ -87,8 +93,12 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
         lastCellY: number;
         runningGems: number;
         runningBoxes: number;
+        runningStarts: number;
+        runningGoals: number;
         warnedGem: boolean;
         warnedBox: boolean;
+        warnedStart: boolean;
+        warnedGoal: boolean;
       }
     | {
         kind: 'select_drag';
@@ -377,11 +387,17 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
 
       let nextGems = state.runningGems;
       let nextBoxes = state.runningBoxes;
+      let nextStarts = state.runningStarts;
+      let nextGoals = state.runningGoals;
 
       if (prevVal === 'gem') nextGems--;
       if (prevVal === 'box') nextBoxes--;
+      if (prevVal === 'start') nextStarts--;
+      if (prevVal === 'goal') nextGoals--;
       if (targetType === 'gem') nextGems++;
       if (targetType === 'box') nextBoxes++;
+      if (targetType === 'start') nextStarts++;
+      if (targetType === 'goal') nextGoals++;
 
       if (targetType === 'gem' && nextGems > MAX_GEMS) {
         if (!state.warnedGem) {
@@ -405,8 +421,32 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
         return;
       }
 
+      if (targetType === 'start' && nextStarts > MAX_STARTS) {
+        if (!state.warnedStart) {
+          state.warnedStart = true;
+          onNotify(
+            `Límit assolit: màxim ${MAX_STARTS} punt d'inici turquesa per mapa.`,
+            'warning',
+          );
+        }
+        return;
+      }
+
+      if (targetType === 'goal' && nextGoals > MAX_GOALS) {
+        if (!state.warnedGoal) {
+          state.warnedGoal = true;
+          onNotify(
+            `Límit assolit: màxim ${MAX_GOALS} porta final groga per mapa.`,
+            'warning',
+          );
+        }
+        return;
+      }
+
       state.runningGems = nextGems;
       state.runningBoxes = nextBoxes;
+      state.runningStarts = nextStarts;
+      state.runningGoals = nextGoals;
       strokeMapRef.current.set(key, { x, y, prev: prevVal, next: targetType });
     },
     [activeTool, cells, onNotify],
@@ -444,6 +484,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       const delta: CellDelta[] = [];
       let gemDiff = 0;
       let boxDiff = 0;
+      let startDiff = 0;
+      let goalDiff = 0;
 
       for (const item of clipboard) {
         const tx = cell.x + item.x;
@@ -452,8 +494,12 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
         if (prev === item.type) continue;
         if (prev === 'gem') gemDiff--;
         if (prev === 'box') boxDiff--;
+        if (prev === 'start') startDiff--;
+        if (prev === 'goal') goalDiff--;
         if (item.type === 'gem') gemDiff++;
         if (item.type === 'box') boxDiff++;
+        if (item.type === 'start') startDiff++;
+        if (item.type === 'goal') goalDiff++;
         delta.push({ x: tx, y: ty, prev, next: item.type });
       }
 
@@ -467,6 +513,20 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       if (boxCount + boxDiff > MAX_BOXES) {
         onNotify(
           `No es pot enganxar: superaria el límit de ${MAX_BOXES} caixes.`,
+          'error',
+        );
+        return;
+      }
+      if (startCount + startDiff > MAX_STARTS) {
+        onNotify(
+          `No es pot enganxar: màxim ${MAX_STARTS} punt d'inici turquesa.`,
+          'error',
+        );
+        return;
+      }
+      if (goalCount + goalDiff > MAX_GOALS) {
+        onNotify(
+          `No es pot enganxar: màxim ${MAX_GOALS} porta final groga.`,
           'error',
         );
         return;
@@ -549,6 +609,8 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
         viewportBounds,
         gemCount,
         boxCount,
+        startCount,
+        goalCount,
       );
 
       if (result.error) {
@@ -569,8 +631,12 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
       lastCellY: cell.y,
       runningGems: gemCount,
       runningBoxes: boxCount,
+      runningStarts: startCount,
+      runningGoals: goalCount,
       warnedGem: false,
       warnedBox: false,
+      warnedStart: false,
+      warnedGoal: false,
     };
     applyBrushPoint(cell.x, cell.y);
     setStrokeRevision((v) => v + 1);
