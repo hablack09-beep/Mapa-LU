@@ -23,7 +23,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         onClick={() => onChangeView('editor')}
         className="font-display text-lg font-bold tracking-tight text-[#E6EDF3] whitespace-nowrap shrink-0 hover:text-amber-400 transition-colors cursor-pointer"
       >
-        PixelForge 2D
+        Mapa LU
       </button>
 
       <nav className="flex items-center gap-6" aria-label="Navegació principal">
